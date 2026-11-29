@@ -638,7 +638,7 @@ const REASONS=[
 // day = لليوم فقط · open = مستمر لين «عودة» (مدة متوقعة اختيارية) · days = عدد أيام ثم تنبيه للتمديد أو العودة · perm = فصل/اعتذار
 const RDAY=REASONS.filter(r=>!r.fx),RFIX=REASONS.filter(r=>r.fx);
 const RMAP=Object.fromEntries(REASONS.map(r=>[r.k,r]));
-const APP_VERSION='2.2.8';const ONLINE=true;
+const APP_VERSION='2.2.9';const ONLINE=true;
 const KEY='mawajeed_v2',OLDKEY='mawajeed_v1',SNAP='mawajeed_snap',VERKEY='mawajeed_appver';
 const ROOT={id:'all',name:'جميع الدفعات',children:[],students:[],days:{}};
 let S,IDX={},view='today',filter='all',curDate=today(),stLeaf=null;
@@ -1822,7 +1822,10 @@ function errMsg(e){const c=(e&&e.code)||'';if(/permission/.test(c))return 'ما 
 
 /* ---------- الاسم ← إيميل داخلي ---------- */
 function nameKey(s){return String(s||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/ـ/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[ً-ْ]/g,'').replace(/\s+/g,' ').trim().toLowerCase()}
-async function nameEmail(n){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nameKey(n)));return 'u'+[...new Uint8Array(b)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('')+'@mawajeed.app'}
+async function nameEmail(n,k){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nameKey(n)));return 'u'+[...new Uint8Array(b)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('')+(k?'-'+k:'')+'@mawajeed.app'}
+// 2.2.9: إذا فيه حساب دخول قديم عالق بنفس الاسم (من حساب محذوف أو محاولة ما اكتملت) نستخدم عنوان بديل
+const ALT_MAX=4;
+async function loginName(n,p){let last;for(let k=0;k<=ALT_MAX;k++){try{return await FBA.login(await nameEmail(n,k),p)}catch(e){last=e;const c=(e&&e.code)||'';if(!/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c))throw e}}throw last}
 
 /* ---------- إعدادات الجهاز (لكل حساب) ---------- */
 function prefKey(){return 'mawajeed_prefs_'+(ME?ME.uid:'x')}
@@ -1983,7 +1986,7 @@ async function doLogin(){const n=lg('lgName').value.trim(),p=lg('lgPass').value;
   if(!n||!p)return lg('lgErr').textContent='اكتب الاسم والرقم السري';
   if(!window.FBA)return lg('lgErr').textContent=window.FBA_ERR?'تعذر الاتصال — تأكد من الإنترنت':'جاري التحميل... حاول بعد ثواني';
   lg('lgBtn').disabled=true;
-  try{await FBA.login(await nameEmail(n),p);lg('lgPass').value='';sessionStorage.setItem('mwj_login','1')}
+  try{await loginName(n,p);lg('lgPass').value='';sessionStorage.setItem('mwj_login','1')}
   catch(e){const c=(e&&e.code)||'';lg('lgErr').textContent=/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'الاسم أو الرقم السري غير صحيح':/too-many/.test(c)?'محاولات كثيرة — انتظر شوي وحاول':/network/.test(c)?'ما فيه اتصال بالإنترنت':'تعذر الدخول: '+(c||e.message)}
   lg('lgBtn').disabled=false}
 function showBoot(){lgShow('lgBoot')}
@@ -2128,15 +2131,17 @@ async function uRun(fn,ok){const b=document.getElementById('uSave'),e=document.g
 function accErr(x){const c=(x&&x.code)||'';if(/email-already-in-use/.test(c))return 'هذا الاسم بالضبط مستخدم لحساب ثاني';if(/weak-password/.test(c))return 'الرقم السري ضعيف — 6 خانات على الأقل';if(/permission/.test(c))return 'ما عندك صلاحية';if(/network/.test(c))return 'ما فيه اتصال بالإنترنت';if(/invalid-credential|wrong-password|user-not-found/.test(c))return 'الرقم السري المحفوظ لهذا الحساب ما يطابق — احذف الحساب وسوّه من جديد';return (x&&x.message)||String(x)}
 const useApi=()=>!!apiUrl();
 // إنشاء حساب دخول: إذا فشل حفظ بياناته نحذفه، وإذا لقينا حساب دخول قديم ناقص بنفس الاسم نكمّله
-async function subNew(em,pass,name){
-  try{return {id:await FBA.subCreate(em,pass),fresh:true}}
-  catch(e){if(!/email-already-in-use/.test(e.code||''))throw e;
-    if(USERS.some(u=>nameKey(u.name)===nameKey(name)))throw e;
-    try{return {id:await FBA.subLogin(em,pass),fresh:false}}
-    catch(_){throw new Error('فيه حساب دخول قديم بنفس الاسم ما اكتمل (من محاولة سابقة أو حساب محذوف). اكتب نفس الرقم السري اللي حطيته ذيك المرة، أو ميّز الاسم بكلمة زيادة')}}}
+async function subNew(em0,pass,name){
+  if(USERS.some(u=>nameKey(u.name)===nameKey(name)&&u.id!==(UED&&UED.id)))throw {code:'auth/email-already-in-use'};
+  for(let k=0;k<=ALT_MAX;k++){const em=k?await nameEmail(name,k):em0;
+    try{return {id:await FBA.subCreate(em,pass),fresh:true,em}}
+    catch(e){if(!/email-already-in-use/.test(e.code||''))throw e;
+      // حساب دخول عالق: إذا نفس الرقم السري نكمّله، وإلا نجرب العنوان البديل اللي بعده
+      try{return {id:await FBA.subLogin(em,pass),fresh:false,em}}catch(_){}}}
+  throw new Error('تعذر إنشاء الحساب بهذا الاسم — ميّز الاسم بكلمة زيادة')}
 async function subFinish(r,fn){try{await fn()}catch(e){if(r.fresh)try{await FBA.subUndo()}catch(_){}try{await FBA.subEnd()}catch(_){}throw e}try{await FBA.subEnd()}catch(_){}}
 async function accCreate(b){if(useApi())return api('create',b);
-  const em=await nameEmail(b.name),r=await subNew(em,b.pass,b.name),id=r.id;
+  const r=await subNew(await nameEmail(b.name),b.pass,b.name),id=r.id,em=r.em;
   await subFinish(r,()=>FBA.commit([{op:'set',path:'users/'+id,data:{name:b.name,role:b.role,scope:b.scope,leaves:b.leaves,dg:b.dg,active:true,by:ME.name,t:nowT()}},{op:'set',path:'secrets/'+id,data:{e:em,p:b.pass}}]))}
 async function accUpdate(id,b){if(useApi())return api('update',Object.assign({uid:id},b));
   const u=USERS.find(x=>x.id===id),sec=await FBA.get('secrets/'+id);
@@ -2144,7 +2149,7 @@ async function accUpdate(id,b){if(useApi())return api('update',Object.assign({ui
   if(b.name!==undefined&&nameKey(b.name)!==nameKey(u.name)){ // تغيير الاسم = حساب دخول جديد بنفس البيانات
     if(!sec)throw new Error('ما يمكن تغيير الاسم لهذا الحساب — احذفه وسوّه من جديد');
     if(id===ME.uid)throw new Error('ما تقدر تغيّر اسم حسابك وأنت داخل فيه');
-    const em=await nameEmail(b.name),np=b.pass||sec.p,r=await subNew(em,np,b.name),nid=r.id;
+    const np=b.pass||sec.p,r=await subNew(await nameEmail(b.name),np,b.name),nid=r.id,em=r.em;
     const nd=Object.assign({},u,doc,{name:b.name});delete nd.id;
     await subFinish(r,()=>FBA.commit([{op:'set',path:'users/'+nid,data:nd},{op:'set',path:'secrets/'+nid,data:{e:em,p:np}},{op:'del',path:'users/'+id},{op:'del',path:'secrets/'+id}]));
     try{await FBA.subDelete(sec.e,sec.p)}catch(e){}return}
