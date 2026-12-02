@@ -370,6 +370,7 @@ details summary{cursor:pointer}
     <b>⭐ المجموعات</b>
     <p class="small">تجمع سرايا أو فصائل أو دفعات تحت اسم واحد (مثل الصمود = السرية الأولى والثانية) عشان تعزل موجودها أو تجمعه. تطلع في القائمة اللي فوق.</p>
     <ul class="list" id="grpList"></ul>
+    <button class="btn full" style="margin-top:8px" onclick="moveUnit()">🔀 نقل سرية بين الدورات</button>
     <button class="btn sec full" style="margin-top:8px" onclick="editGroup(null)">＋ مجموعة جديدة</button>
   </div>
   <div class="card adm">
@@ -638,7 +639,7 @@ const REASONS=[
 // day = لليوم فقط · open = مستمر لين «عودة» (مدة متوقعة اختيارية) · days = عدد أيام ثم تنبيه للتمديد أو العودة · perm = فصل/اعتذار
 const RDAY=REASONS.filter(r=>!r.fx),RFIX=REASONS.filter(r=>r.fx);
 const RMAP=Object.fromEntries(REASONS.map(r=>[r.k,r]));
-const APP_VERSION='2.2.9';const ONLINE=true;
+const APP_VERSION='2.3.1';const ONLINE=true;
 const KEY='mawajeed_v2',OLDKEY='mawajeed_v1',SNAP='mawajeed_snap',VERKEY='mawajeed_appver';
 const ROOT={id:'all',name:'جميع الدفعات',children:[],students:[],days:{}};
 let S,IDX={},view='today',filter='all',curDate=today(),stLeaf=null;
@@ -988,6 +989,8 @@ function editGroup(id){const g=id?S.groups.find(x=>x.id===id):{id:uid(),name:'',
     if(!name||!mem.length)return toast('اكتب الاسم واختر وحدة على الأقل');
     // لا تكرار: إذا اخترت دفعة كاملة تنشال سراياها
     const m2=mem.filter(id=>!mem.some(o=>o!==id&&chain(N(id)).some(x=>x.id===o)));
+    // السرية ما تكون في دورتين: إذا انضافت هنا تنشال من الثانية
+    const inMe=x=>m2.some(m=>chain(N(x)).some(c=>c.id===m)||chain(N(m)).some(c=>c.id===x));S.groups.forEach(o=>{if(o.id!==g.id)o.members=o.members.filter(x=>!inMe(x))});S.groups=S.groups.filter(o=>o.id===g.id||o.members.length);
     g.name=name;g.members=m2;if(!id)S.groups.push(g);save();renderAll();toast('تم حفظ المجموعة ✓')});}
 function delGroup(id){const g=S.groups.find(x=>x.id===id);ask(`حذف مجموعة «${g.name}»؟ (الطلبة والمواجيد ما تتأثر)`,()=>{S.groups=S.groups.filter(x=>x.id!==id);if(S.scope===id)S.scope='all';save();renderAll()})}
 function delNode(id){const n=N(id),cnt=studentsIn(n).length;
@@ -2105,7 +2108,7 @@ function userCalc(role,scope){if(role==='admin')return {leaves:[],dg:[]};
   if(role==='ba'){dg=[...ids];(S.groups||[]).forEach(g=>{if(g.members.some(m=>IDX[m]&&ids.includes(chain(N(m))[0].id)))dg.push(g.id)})}
   else if(role==='gr')dg=[...ids];
   return {leaves:lv,dg}}
-function refreshUserScopes(){if(!isAdm())return;const ops=[];USERS.forEach(u=>{if(u.role==='admin')return;const x=userCalc(u.role,u.scope||[]);
+function refreshUserScopes(){if(!isAdm())return;reindex();const ops=[];USERS.forEach(u=>{if(u.role==='admin')return;const x=userCalc(u.role,u.scope||[]);
   if(canon(x.leaves)!==canon(u.leaves||[])||canon(x.dg)!==canon(u.dg||[]))ops.push({op:'upd',path:'users/'+u.id,pairs:[[['leaves'],x.leaves],[['dg'],x.dg]]})});
   if(ops.length)FBA.commit(ops).catch(e=>toast('تعذر تحديث صلاحيات الحسابات: '+errMsg(e)))}
 let UED=null;
@@ -2263,6 +2266,24 @@ function fmSave(i){const x=fmRead();if(!x){document.getElementById('confirm').cl
 function fmDel(i){const e=FME&&fmFind(FME);closeConfirm();if(!e){toast('تغيّرت البيانات — افتح المتفرقة من جديد');renderFm();return}setTimeout(()=>ask(`حذف «${RMAP[e.k].t}» لـ ${e.s.name} من ${dm(e.since)}؟`,()=>{const snap=absSnap(e.l,e.s);fmRemove(e);fixPresent(e.l,e.s,snap);save();renderAll();renderFm();toast('تم الحذف')}),60)}
 {const _g2=go;go=function(v){if(v==='fxm'&&!isAdm())v='today';_g2(v);if(v==='fxm')renderFm()}}
 {const _ra=renderAll;renderAll=function(){_ra();try{if(view==='fxm')renderFm()}catch(e){console.error(e)}}}
+
+/* 2.3.0: نقل سرية بين الدورات — الأدمن فقط */
+function moveUnit(){if(!isAdm())return;const gs=S.groups||[];if(gs.length<2)return toast('لازم يكون فيه دورتين على الأقل');
+  const rows=[];gs.forEach(g=>g.members.forEach(m=>{if(IDX[m])rows.push(`<option value="${m}">${esc(fullLabel(N(m)))} — حالياً في ${esc(g.name)}</option>`)}));
+  S.batches.forEach(b=>{if(!gs.some(g=>g.members.includes(b.id)))b.children.forEach(c=>{if(!gs.some(g=>g.members.includes(c.id)))rows.push(`<option value="${c.id}">${esc(fullLabel(c))} — بدون دورة</option>`)})});
+  form('🔀 نقل سرية بين الدورات',`<label class="l" style="margin-top:0">السرية</label><select id="mvU">${rows.join('')}</select>
+    <label class="l">تنتقل إلى</label><select id="mvG">${gs.map(g=>`<option value="${g.id}">⭐ ${esc(g.name)}</option>`).join('')}</select>
+    <div id="mvWho" class="card" style="margin:10px 0 0;font-size:14px;line-height:1.8"></div>
+    <p class="small" style="margin:8px 0 0">الموجود والمتفرقة والاعتمادات تبقى مثل ما هي — اللي يتغير إن السرية تنحسب مع الدورة الجديدة، ومسؤول الدورة الجديدة يشوفها ويعتمدها.</p>`,()=>{
+    const u=document.getElementById('mvU').value,to=S.groups.find(g=>g.id===document.getElementById('mvG').value);if(!u||!to)return;
+    const from=S.groups.find(g=>g.members.includes(u));if(from===to)return toast('السرية أصلاً في '+to.name);
+    S.groups.forEach(g=>{g.members=g.members.filter(m=>m!==u)});to.members.push(u);
+    // كشوف المحجوزين لطلبة هالسرية تنتقل مع الدورة
+    (S.dets||[]).forEach(d=>{const it=(d.items||[]).find(i=>IDX[i.leafId]);if(it&&from&&d.grp===from.id&&chain(N(it.leafId)).some(c=>c.id===u))d.grp=to.id});
+    const n=mvUsers(u).length;audit('نقل سرية',N(u),(from?from.name:'بدون دورة')+' ← '+to.name+(n?` (معها ${n} حساب)`:''));save();renderAll();toast(`✓ ${label(N(u))} انتقلت إلى ${to.name}${n?` ومعها ${n} من مسؤوليها`:''}`)});
+  const sel=document.getElementById('mvU');const sh=()=>{const us=mvUsers(sel.value),el=document.getElementById('mvWho');el.innerHTML=us.length?`<b>ينتقلون معها:</b><br>${us.map(x=>`${esc(x.name)} — ${ROLES[x.role]}${x.role==='tr'?' ('+esc((x.scope||[]).filter(id=>IDX[id]).map(id=>label(N(id))).join('، '))+')':''}`).join('<br>')}`:'<span class="small">ما فيه حسابات مسؤولين على هالسرية</span>'};sel.onchange=sh;sh()}
+// حسابات مسؤولين السرية ومدربين فصائلها (صلاحياتهم مربوطة بالسرية نفسها فتنتقل معها تلقائي)
+function mvUsers(u){return USERS.filter(x=>['co','tr'].includes(x.role)&&(x.scope||[]).some(id=>IDX[id]&&chain(N(id)).some(c=>c.id===u))).sort((a,b)=>a.role===b.role?0:a.role==='co'?-1:1)}
 
 </script>
 </body>
