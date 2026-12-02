@@ -642,7 +642,7 @@ const REASONS=[
 // day = لليوم فقط · open = مستمر لين «عودة» (مدة متوقعة اختيارية) · days = عدد أيام ثم تنبيه للتمديد أو العودة · perm = فصل/اعتذار
 const RDAY=REASONS.filter(r=>!r.fx),RFIX=REASONS.filter(r=>r.fx);
 const RMAP=Object.fromEntries(REASONS.map(r=>[r.k,r]));
-const APP_VERSION='2.3.3';const ONLINE=true;
+const APP_VERSION='2.3.4';const ONLINE=true;
 const KEY='mawajeed_v2',OLDKEY='mawajeed_v1',SNAP='mawajeed_snap',VERKEY='mawajeed_appver';
 const ROOT={id:'all',name:'جميع الدفعات',children:[],students:[],days:{}};
 let S,IDX={},view='today',filter='all',curDate=today(),stLeaf=null;
@@ -2325,19 +2325,47 @@ function openPerm(){if(!isAdm())return;
     <p class="small" style="margin:4px 0 8px">الوحدات اللي ما عليها حساب: <b class="${miss?'no':''}" style="color:${miss?'#b3261e':'inherit'}">${miss}</b></p>`;
   if(ab.length)h+=`<div class="card" style="margin:0 0 8px;font-size:14px;line-height:1.8"><b>عندهم صلاحية عليها من فوق:</b><br>${ab.map(x=>`${esc(x.u.name)} <span class="small">(${PMR[x.u.role]} — ${esc(x.where)})</span>`).join('<br>')}</div>`;
   h+=`<div style="max-height:55vh;overflow:auto"><table id="pmT"><tr><td><b>الوحدة</b></td><td class="cnt"><b>العدد</b></td><td><b>الحسابات والصلاحية</b></td></tr>${rows.map(r=>`<tr class="${r.lv<=2&&!/^⭐/.test(r.name)&&r.lv===1?'l1':(r.lv===2||/^⭐/.test(r.name))?'l2':''}"><td style="padding-right:${(r.lv-1)*10+4}px">${r.lv>2?'<span style="color:#999">'+'— '.repeat(r.lv-2)+'</span>':''}${esc(r.name)}</td><td class="cnt">${r.all.length}</td><td>${r.u.length?pmNames(r.u):'<span class="no">لا يوجد</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="small">ما فيه وحدات</td></tr>'}</table></div>
-    <button class="btn full" style="margin-top:10px" onclick="pmPdf()">📄 إرسال PDF</button>`;
+    <button class="btn full" style="margin-top:10px" onclick="pmPreview()">📄 معاينة PDF وإرسال</button>`;
   document.getElementById('pmBody').innerHTML=h;document.getElementById('pmSheet').classList.add('on')}
 function pmPages(){const rows=pmRows(),ab=pmAbove(PM_.f),when=new Date().toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'});
   const ttl=PM_.f==='all'?'كل الدفعات':(pmTree().find(r=>r.id===PM_.f)||{name:''}).name.replace('⭐ ','');
-  const tr=rows.map(r=>({c:[(r.lv>1?'— '.repeat(r.lv-1):'')+r.name.replace('⭐ ',''),r.all.length,r.u.length?r.u.map(u=>`${u.name} (${PMR[u.role]||u.role}${u.active===false?' — موقوف':''})`).join('، '):'لا يوجد'],fill:r.lv===1?'#e2e2e2':(r.lv===2||/^⭐/.test(r.name))?'#efefef':(!r.u.length?'#fbe3e3':null),b:r.lv<=2}));
-  if(ab.length)tr.unshift({c:['عندهم صلاحية عليها من فوق',ab.length,ab.map(x=>`${x.u.name} (${PMR[x.u.role]} — ${x.where})`).join('، ')],fill:'#fff6d6'});
+  const nm=u=>`${u.name} (${PMR[u.role]||u.role}${u.active===false?' — موقوف':''})`;
+  const tr=rows.map(r=>({u:(r.lv>1?'— '.repeat(r.lv-1):'')+r.name.replace('⭐ ',''),n:r.all.length,names:r.u.length?r.u.map(nm):['لا يوجد'],no:!r.u.length,fill:r.lv===1?'#e2e2e2':(r.lv===2||/^⭐/.test(r.name))?'#efefef':(!r.u.length?'#fbe3e3':null),b:r.lv<=2}));
+  if(ab.length)tr.unshift({u:'عندهم صلاحية عليها من فوق',n:ab.length,names:ab.map(x=>`${x.u.name} (${PMR[x.u.role]} — ${x.where})`),fill:'#fff6d6',b:1});
+  // جدول بأسطر متغيرة: كل اسم في سطر تحت الثاني
+  const W=PW,H=PH,inner=W-2*PM,cw=[430,100,inner-530],LH=40,PAD=12,HR=58,out=[];let p,y;
+  const top=()=>{p=pgNew(W,H);out.push(p);const x=p.x;
+    T(x,`الصلاحيات — ${ttl}${PM_.empty?' (اللي ما عليها أحد)':''}${out.length>1?'  (تابع)':''}`,W-PM,PM+30,{sz:44,b:1,max:inner});
+    T(x,`حسب الوحدة — ${when}`,W-PM,PM+86,{sz:25,c:'#555',max:inner});
+    y=PM+130;x.fillStyle='#dcdcdc';x.fillRect(PM,y,inner,HR);let cx=W-PM;
+    ['الوحدة','العدد','الحسابات والصلاحية'].forEach((t,k)=>{T(x,t,k===1?cx-cw[k]/2:cx-14,y+HR/2,{sz:26,b:1,al:k===1?'center':'right'});cx-=cw[k]});y+=HR};
+  top();
+  // صف أسماءه كثيرة: يكمل في الصفحة نفسها وينقسم على الصفحة اللي بعدها
+  const draw=r=>{const h=Math.max(1,r.names.length)*LH+PAD*2,x=p.x;
+    if(r.fill){x.fillStyle=r.fill;x.fillRect(PM,y,inner,h)}
+    let cx=W-PM;T(x,r.u,cx-14,y+PAD+LH/2,{sz:26,b:r.b,max:cw[0]-24});cx-=cw[0];
+    T(x,r.n,cx-cw[1]/2,y+PAD+LH/2,{sz:26,b:r.b,al:'center'});cx-=cw[1];
+    r.names.forEach((s,k)=>T(x,s,cx-14,y+PAD+LH/2+k*LH,{sz:25,b:r.b&&!r.no?1:0,c:r.no?'#b3261e':'#000',max:cw[2]-24}));
+    x.strokeStyle='#c8c8c8';x.lineWidth=1;x.beginPath();x.moveTo(PM,y+h);x.lineTo(W-PM,y+h);x.stroke();
+    x.beginPath();x.moveTo(W-PM-cw[0],y);x.lineTo(W-PM-cw[0],y+h);x.moveTo(W-PM-cw[0]-cw[1],y);x.lineTo(W-PM-cw[0]-cw[1],y+h);x.stroke();y+=h};
+  tr.forEach(r=>{let names=r.names,first=true;while(true){const fit=Math.floor((H-PM-60-y-PAD*2)/LH);
+      if(names.length<=fit){draw(Object.assign({},r,{names,u:first?r.u:r.u+' (تابع)'}));break}
+      if(fit<3){top();continue}
+      draw(Object.assign({},r,{names:names.slice(0,fit),u:first?r.u:r.u+' (تابع)'}));names=names.slice(fit);first=false;top()}});
   const foot='العدد = كل الحسابات على الوحدة وما تحتها · '+rows.filter(r=>!r.u.length).length+' وحدة ما عليها حساب';
-  const pages=sectionPages(`الصلاحيات — ${ttl}${PM_.empty?' (اللي ما عليها أحد)':''}`,`حسب الوحدة — ${when}`,[{t:'الوحدة',w:600},{t:'العدد',w:110,al:1},{t:'الحسابات والصلاحية',w:0}],tr,foot,true);
-  pages.forEach(p=>{p.x.fillStyle='#fff';p.x.fillRect(PM-4,PM-4,310,80);p.links=[]});return pages}
-async function pmPdf(){if(!isAdm())return;toast('جاري تجهيز الملف...');
+  T(p.x,foot,W-PM,Math.min(y+40,H-PM-30),{sz:22,c:'#555',max:inner});
+  out.forEach((pg,k)=>T(pg.x,`${k+1} / ${out.length}`,W/2,H-PM/2,{sz:22,c:'#777',al:'center'}));
+  return out}
+let PM_PAGES=null;
+// معاينة قبل الإرسال
+function pmPreview(){if(!isAdm())return;toast('جاري تجهيز المعاينة...');setTimeout(async()=>{if(document.fonts&&document.fonts.ready)await document.fonts.ready;PM_PAGES=pmPages();
+  document.getElementById('pmBody').innerHTML=`<p class="small" style="margin:0 0 8px">معاينة الملف — ${PM_PAGES.length} ${PM_PAGES.length>1?'صفحات':'صفحة'}</p>
+    <div style="max-height:62vh;overflow:auto;background:#e9e9e9;padding:8px;border-radius:12px">${PM_PAGES.map(pg=>`<img src="${pg.cv.toDataURL('image/jpeg',0.8)}" style="width:100%;display:block;margin:0 0 8px;box-shadow:0 2px 8px rgba(0,0,0,.2);background:#fff">`).join('')}</div>
+    <div class="row" style="margin-top:10px;gap:8px"><button class="btn" style="flex:2" onclick="pmPdf()">📤 إرسال</button><button class="btn sec" style="flex:1" onclick="pmPdf(true)">💾 حفظ</button><button class="btn sec" style="flex:1" onclick="openPerm()">رجوع</button></div>`},30)}
+async function pmPdf(save){if(!isAdm())return;
   try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;
-    const f=new File([makePDF(pmPages())],`الصلاحيات-${today()}.pdf`,{type:'application/pdf'});
-    if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:f.name});else{dl(f);toast('تم حفظ الملف')}}
+    const f=new File([makePDF(PM_PAGES||pmPages())],`الصلاحيات-${today()}.pdf`,{type:'application/pdf'});
+    if(!save&&navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:f.name});else{dl(f);toast('تم حفظ الملف')}}
   catch(e){if(e&&e.name!=='AbortError')toast('تعذر إنشاء الملف')}}
 
 </script>
