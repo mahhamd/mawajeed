@@ -150,6 +150,7 @@ body[data-role=view] #dueBar,body[data-role=view] #errBar{display:none!important
 #apCard .list li .nm{white-space:normal;overflow-wrap:anywhere}
 #apCard .apb{flex:0 0 auto}
 #specRange>div{flex:1 1 0;min-width:0}
+#pmT{width:100%;border-collapse:collapse;font-size:14px}#pmT td{border-bottom:1px solid #e3e3e3;padding:7px 4px;vertical-align:top}#pmT tr.l1 td{background:#e6eee9;font-weight:700}#pmT tr.l2 td{background:#f2f5f3;font-weight:700}#pmT .cnt{text-align:center;white-space:nowrap;width:48px}#pmT .no{color:#b3261e;font-weight:700}#pmT .rl{color:#666;font-size:12px}
 #fmList li.muted{opacity:.6}#specRange input{width:100%;min-width:0;box-sizing:border-box}
 details summary{cursor:pointer}
 </style>
@@ -356,7 +357,7 @@ details summary{cursor:pointer}
     <b>👥 الحسابات</b>
     <p class="small">أنت تسوي حساب لكل مدرب ومسؤول ومشرف: الاسم بالعربي والرقم السري والصلاحية. إذا أحد نسى رقمه افتح حسابه وحط له رقم جديد.</p>
     <button class="btn full" onclick="openUser(null)">＋ حساب جديد</button>
-    <button class="btn sec full" style="margin-top:8px" onclick="accPdf()">📄 PDF الحسابات والصلاحيات</button>
+    <button class="btn sec full" style="margin-top:8px" onclick="openPerm()">👥 الصلاحيات حسب الوحدة + PDF</button>
     <ul class="list" id="usrList" style="margin-top:8px"></ul>
     <details style="margin-top:10px"><summary class="small">رابط السيرفر (للخطة المدفوعة فقط — اتركه فاضي)</summary>
       <div class="row" style="margin-top:6px"><input id="apiIn" type="url" dir="ltr" placeholder="https://..."><button class="btn sec" style="flex:0 0 auto" onclick="saveApi()">حفظ وفحص</button></div></details>
@@ -514,6 +515,7 @@ details summary{cursor:pointer}
 </div>
 
 <div class="sheet-bg" id="uSheet" onclick="if(event.target===this)closeUser()"><div class="sheet"><h3 id="uTitle"></h3><div id="uBody"></div></div></div>
+<div class="sheet-bg" id="pmSheet" onclick="if(event.target===this)this.classList.remove('on')"><div class="sheet"><h3>👥 الصلاحيات حسب الوحدة</h3><div id="pmBody"></div></div></div>
 <div class="sheet-bg" id="confirm" onclick="if(event.target===this)closeConfirm()">
   <div class="sheet">
     <h3 id="cfMsg"></h3>
@@ -640,7 +642,7 @@ const REASONS=[
 // day = لليوم فقط · open = مستمر لين «عودة» (مدة متوقعة اختيارية) · days = عدد أيام ثم تنبيه للتمديد أو العودة · perm = فصل/اعتذار
 const RDAY=REASONS.filter(r=>!r.fx),RFIX=REASONS.filter(r=>r.fx);
 const RMAP=Object.fromEntries(REASONS.map(r=>[r.k,r]));
-const APP_VERSION='2.3.2';const ONLINE=true;
+const APP_VERSION='2.3.3';const ONLINE=true;
 const KEY='mawajeed_v2',OLDKEY='mawajeed_v1',SNAP='mawajeed_snap',VERKEY='mawajeed_appver';
 const ROOT={id:'all',name:'جميع الدفعات',children:[],students:[],days:{}};
 let S,IDX={},view='today',filter='all',curDate=today(),stLeaf=null;
@@ -2286,38 +2288,55 @@ function moveUnit(){if(!isAdm())return;const gs=S.groups||[];if(gs.length<2)retu
 // حسابات مسؤولين السرية ومدربين فصائلها (صلاحياتهم مربوطة بالسرية نفسها فتنتقل معها تلقائي)
 function mvUsers(u){return USERS.filter(x=>['co','tr'].includes(x.role)&&(x.scope||[]).some(id=>IDX[id]&&chain(N(id)).some(c=>c.id===u))).sort((a,b)=>a.role===b.role?0:a.role==='co'?-1:1)}
 
-/* 2.3.2: PDF الحسابات والصلاحيات — الأدمن فقط (بدون أرقام سرية) */
-const ROLE_ORD=['admin','ba','gr','co','tr','view'];
-function scopeParts(id){if(id==='ALL')return {b:'كل الدفعات',g:'',c:'',p:''};
-  const g=(S.groups||[]).find(x=>x.id===id);
-  if(g){const bs=[...new Set(g.members.filter(m=>IDX[m]).map(m=>label(chain(N(m))[0])))];return {b:bs.join('، '),g:g.name,c:'',p:''}}
-  if(!IDX[id])return {b:'(وحدة محذوفة)',g:'',c:'',p:''};
-  const ch=chain(N(id)),gr=groupOf(N(id));return {b:label(ch[0]),g:gr?gr.name:'',c:ch[1]?label(ch[1]):'',p:ch[2]?ch.slice(2).map(label).join(' — '):''}}
-function unitOrder(id){if(id==='ALL')return '0';const g=(S.groups||[]).findIndex(x=>x.id===id);if(g>=0)return '1'+String(g).padStart(3,'0');
-  if(!IDX[id])return '9';return '2'+chain(N(id)).map(n=>{const p=IDX[n.id].p,arr=p===ROOT?S.batches:p.children;return String(arr.indexOf(n)).padStart(3,'0')}).join('')}
-function accPdfPages(){
-  const us=USERS.slice().sort((a,b)=>ROLE_ORD.indexOf(a.role)-ROLE_ORD.indexOf(b.role)||unitOrder((a.scope||[])[0]||'').localeCompare(unitOrder((b.scope||[])[0]||''))||a.name.localeCompare(b.name,'ar'));
-  const when=new Date().toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'});
-  const rows=[];let i=0;
-  us.forEach(u=>{const sc=u.role==='admin'?['ALL']:(u.scope||[]);const st=u.active===false?'موقوف':'فعّال';
-    (sc.length?sc:['']).forEach((id,j)=>{const x=id?scopeParts(id):{b:'—',g:'',c:'',p:''};
-      rows.push({c:[j?'':++i,j?'':u.name,j?'':(u.role==='view'?'إشراف':(ROLES[u.role]||u.role)),x.b,x.g||'—',x.c||'—',x.p||'—',j?'':st],fill:u.active===false?'#fbe3e3':null})})});
-  const cols=[{t:'م',w:56,al:1},{t:'الاسم',w:300},{t:'الصلاحية',w:170,al:1},{t:'الدفعة',w:400},{t:'الدورة',w:140,al:1},{t:'السرية',w:180,al:1},{t:'الفصيل',w:0,al:1},{t:'الحالة',w:100,al:1}];
-  const s1=sectionPages(`الحسابات والصلاحيات (${us.length})`,`كل حساب ووحدته — ${when}`,cols,rows,'الأرقام السرية ما تنطبع في هذا الملف.',true);
-  // حسب الوحدة: مين مسؤول كل دفعة/دورة/سرية/فصيل
-  const who=(id,roles)=>USERS.filter(u=>roles.includes(u.role)&&(u.scope||[]).includes(id)).map(u=>u.name+(u.active===false?' (موقوف)':'')).join('، ');
-  const rows2=[],sup=USERS.filter(u=>u.role==='view');
-  const allSup=sup.filter(u=>(u.scope||[]).includes('ALL')).map(u=>u.name);if(allSup.length)rows2.push({c:['كل الدفعات','إشراف',allSup.join('، ')],fill:'#e9e9e9',b:1});
-  S.batches.forEach(bt=>{rows2.push({c:[label(bt),'مسؤول دفعة',who(bt.id,['ba'])||'— لا يوجد'],fill:'#e9e9e9',b:1});
-    const vs=who(bt.id,['view']);if(vs)rows2.push({c:['','إشراف',vs]});
-    (S.groups||[]).filter(g=>g.members.some(m=>IDX[m]&&chain(N(m))[0]===bt)).forEach(g=>{rows2.push({c:['⭐ '+g.name,'مسؤول دورة',who(g.id,['gr'])||'— لا يوجد'],fill:'#f3f3f3'});const v2=who(g.id,['view']);if(v2)rows2.push({c:['','إشراف',v2]})});
-    bt.children.forEach(co=>{const g=groupOf(co);rows2.push({c:['— '+label(co)+(g?' ('+g.name+')':''),'مسؤول سرية',who(co.id,['co'])||'— لا يوجد'],fill:'#f3f3f3'});
-      const w=(n,d)=>{if(isLeaf(n))rows2.push({c:['— '.repeat(d)+label(n),'مدرب فصيل',who(n.id,['tr','co'])||'— لا يوجد']});else n.children.forEach(c=>w(c,d+1))};co.children.forEach(c=>w(c,2))})});
-  const s2=sectionPages('المسؤولين حسب الوحدة',`كل دفعة ودورة وسرية وفصيل ومين عليه — ${when}`,[{t:'الوحدة',w:560},{t:'الصلاحية',w:220,al:1},{t:'الحساب',w:0}],rows2,null,true);
-  const pages=[...s1,...s2];pages.forEach(p=>{p.x.fillStyle='#fff';p.x.fillRect(PM-4,PM-4,310,80);p.links=[]});return pages}
-async function accPdf(){if(!isAdm())return;toast('جاري تجهيز الملف...');
+/* 2.3.3: الصلاحيات حسب الوحدة (دفعة ← دورة ← سرية ← فصيل) مع فلتر و PDF — الأدمن فقط */
+const PMR={ba:'مسؤول دفعة',gr:'مسؤول دورة',co:'مسؤول سرية',tr:'مدرب فصيل',view:'إشراف'};
+let PM_={f:'all',empty:false};
+function pmDirect(id){return USERS.filter(u=>u.role!=='admin'&&(u.scope||[]).includes(id))}
+function pmUnder(ids){const set=new Set(ids);return USERS.filter(u=>u.role!=='admin'&&(u.scope||[]).some(s=>set.has(s)))}
+function pmTree(){ // صفوف الشجرة كاملة
+  const rows=[];
+  S.batches.forEach(bt=>{const gs=(S.groups||[]).filter(g=>g.members.some(m=>IDX[m]&&chain(N(m))[0]===bt));
+    const sub=[bt.id,...gs.map(g=>g.id)];const walk=n=>{sub.push(n.id);n.children.forEach(walk)};bt.children.forEach(walk);
+    rows.push({id:bt.id,lv:1,name:label(bt),u:pmDirect(bt.id),all:pmUnder(sub)});
+    const coRows=(co,lv)=>{const s=[];const w=n=>{s.push(n.id);n.children.forEach(w)};w(co);
+      rows.push({id:co.id,lv,name:label(co),path:label(bt),u:pmDirect(co.id),all:pmUnder(s),par:co.id});
+      const pw=(n,d)=>{rows.push({id:n.id,lv:d,name:label(n),path:chain(n).slice(1,-1).map(label).join(' — '),u:pmDirect(n.id),all:pmDirect(n.id)});if(!isLeaf(n))n.children.forEach(c=>pw(c,d+1))};
+      co.children.forEach(c=>pw(c,lv+1))};
+    gs.forEach(g=>{const s=[g.id];const cos=bt.children.filter(c=>g.members.some(m=>chain(c).some(x=>x.id===m)||chain(N(m)).some(x=>x.id===c.id)));
+      cos.forEach(c=>{const w=n=>{s.push(n.id);n.children.forEach(w)};w(c)});
+      rows.push({id:g.id,lv:2,name:'⭐ '+g.name,path:label(bt),u:pmDirect(g.id),all:pmUnder(s)});cos.forEach(c=>coRows(c,3))});
+    bt.children.filter(c=>!groupOf(c)).forEach(c=>coRows(c,2))});
+  return rows}
+function pmRows(){const all=pmTree();let rows=all;
+  if(PM_.f!=='all'){const i=all.findIndex(r=>r.id===PM_.f);if(i<0)rows=[];else{const lv=all[i].lv;let j=i+1;while(j<all.length&&all[j].lv>lv)j++;rows=all.slice(i,j)}}
+  if(PM_.empty)rows=rows.filter(r=>!r.u.length).map(r=>Object.assign({},r,{lv:Math.min(r.lv,3),name:r.path&&r.lv>2?r.path+' — '+r.name:r.name}));return rows}
+function pmAbove(id){if(id==='all')return [];const out=[];const add=(u,where)=>{if(!out.some(o=>o.u===u))out.push({u,where})};
+  const g=(S.groups||[]).find(x=>x.id===id);const n=g?null:N(id);
+  const ch=g?[...new Set(g.members.filter(m=>IDX[m]).map(m=>chain(N(m))[0]))]:chain(n).slice(0,-1);
+  ch.forEach(x=>pmDirect(x.id).forEach(u=>add(u,label(x))));
+  if(!g){const gr=groupOf(n);if(gr&&gr.id!==id)pmDirect(gr.id).forEach(u=>add(u,gr.name))}
+  USERS.filter(u=>u.role!=='admin'&&(u.scope||[]).includes('ALL')).forEach(u=>add(u,'كل الدفعات'));return out}
+const pmNames=us=>us.map(u=>`${esc(u.name)} <span class="rl">(${PMR[u.role]||u.role}${u.active===false?' — موقوف':''})</span>`).join('<br>');
+function openPerm(){if(!isAdm())return;
+  const opt=['<option value="all">📋 كل الدفعات</option>'];pmTree().forEach(r=>opt.push(`<option value="${r.id}" ${PM_.f===r.id?'selected':''}>${'— '.repeat(r.lv-1)}${esc(r.name)}</option>`));
+  const rows=pmRows(),ab=pmAbove(PM_.f),miss=rows.filter(r=>!r.u.length).length;
+  let h=`<label class="l" style="margin-top:0">اختر الوحدة</label><select onchange="PM_.f=this.value;openPerm()">${opt.join('')}</select>
+    <label class="chk" style="margin:8px 0"><input type="checkbox" ${PM_.empty?'checked':''} onchange="PM_.empty=this.checked;openPerm()"> اللي ما عليها أحد بس</label>
+    <p class="small" style="margin:4px 0 8px">الوحدات اللي ما عليها حساب: <b class="${miss?'no':''}" style="color:${miss?'#b3261e':'inherit'}">${miss}</b></p>`;
+  if(ab.length)h+=`<div class="card" style="margin:0 0 8px;font-size:14px;line-height:1.8"><b>عندهم صلاحية عليها من فوق:</b><br>${ab.map(x=>`${esc(x.u.name)} <span class="small">(${PMR[x.u.role]} — ${esc(x.where)})</span>`).join('<br>')}</div>`;
+  h+=`<div style="max-height:55vh;overflow:auto"><table id="pmT"><tr><td><b>الوحدة</b></td><td class="cnt"><b>العدد</b></td><td><b>الحسابات والصلاحية</b></td></tr>${rows.map(r=>`<tr class="${r.lv<=2&&!/^⭐/.test(r.name)&&r.lv===1?'l1':(r.lv===2||/^⭐/.test(r.name))?'l2':''}"><td style="padding-right:${(r.lv-1)*10+4}px">${r.lv>2?'<span style="color:#999">'+'— '.repeat(r.lv-2)+'</span>':''}${esc(r.name)}</td><td class="cnt">${r.all.length}</td><td>${r.u.length?pmNames(r.u):'<span class="no">لا يوجد</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="small">ما فيه وحدات</td></tr>'}</table></div>
+    <button class="btn full" style="margin-top:10px" onclick="pmPdf()">📄 إرسال PDF</button>`;
+  document.getElementById('pmBody').innerHTML=h;document.getElementById('pmSheet').classList.add('on')}
+function pmPages(){const rows=pmRows(),ab=pmAbove(PM_.f),when=new Date().toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'});
+  const ttl=PM_.f==='all'?'كل الدفعات':(pmTree().find(r=>r.id===PM_.f)||{name:''}).name.replace('⭐ ','');
+  const tr=rows.map(r=>({c:[(r.lv>1?'— '.repeat(r.lv-1):'')+r.name.replace('⭐ ',''),r.all.length,r.u.length?r.u.map(u=>`${u.name} (${PMR[u.role]||u.role}${u.active===false?' — موقوف':''})`).join('، '):'لا يوجد'],fill:r.lv===1?'#e2e2e2':(r.lv===2||/^⭐/.test(r.name))?'#efefef':(!r.u.length?'#fbe3e3':null),b:r.lv<=2}));
+  if(ab.length)tr.unshift({c:['عندهم صلاحية عليها من فوق',ab.length,ab.map(x=>`${x.u.name} (${PMR[x.u.role]} — ${x.where})`).join('، ')],fill:'#fff6d6'});
+  const foot='العدد = كل الحسابات على الوحدة وما تحتها · '+rows.filter(r=>!r.u.length).length+' وحدة ما عليها حساب';
+  const pages=sectionPages(`الصلاحيات — ${ttl}${PM_.empty?' (اللي ما عليها أحد)':''}`,`حسب الوحدة — ${when}`,[{t:'الوحدة',w:600},{t:'العدد',w:110,al:1},{t:'الحسابات والصلاحية',w:0}],tr,foot,true);
+  pages.forEach(p=>{p.x.fillStyle='#fff';p.x.fillRect(PM-4,PM-4,310,80);p.links=[]});return pages}
+async function pmPdf(){if(!isAdm())return;toast('جاري تجهيز الملف...');
   try{if(document.fonts&&document.fonts.ready)await document.fonts.ready;
-    const f=new File([makePDF(accPdfPages())],`الحسابات-والصلاحيات-${today()}.pdf`,{type:'application/pdf'});
+    const f=new File([makePDF(pmPages())],`الصلاحيات-${today()}.pdf`,{type:'application/pdf'});
     if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:f.name});else{dl(f);toast('تم حفظ الملف')}}
   catch(e){if(e&&e.name!=='AbortError')toast('تعذر إنشاء الملف')}}
 
